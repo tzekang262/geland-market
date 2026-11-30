@@ -43,6 +43,14 @@ text_id,zh
 ## GitHub Pages 部署
 根目錄保留 index.html、style.css、app.js、core.js、catalog.js。Settings > Pages > Build and deployment 選 Deploy from a branch，Branch 選 main / (root)。無執行時套件依賴、無建置步驟、無須部署 node_modules。仍使用免費 GitHub Pages，不需登入或新增後端。修改經 PR 確認後才合併發布。
 
+## Discord／社群連結預覽
+
+首頁原始 HTML 包含 Open Graph 標題、說明、正式網址與公開 PNG 縮圖，另提供大圖卡片的 Twitter metadata；不依賴 JavaScript 執行。縮圖位於 `assets/geland-social-v1.png`（1200×630，約 101 KB），與網站一起由 GitHub Pages 提供，不需新增服務、機器人或登入。
+
+分享圖只用文字與幾何裝飾沿用本站配色，沒有使用遊戲或第三方美術。需要改圖時，可在有 Pillow 與相應字型的環境執行 `python scripts/build-social-card.py`；預設使用 Windows 現有字型，也可用 `--cjk-font`、`--cjk-bold-font`、`--serif-font` 指定其他字型路徑。生成器不參與網站執行或一般 CI。
+
+Open Graph 標準：[ogp.me](https://ogp.me/)。這些設定提供預覽資料，但不能保證 Discord 的卡片大小、舊訊息是否重抓圖片，或讀者關閉預覽後的顯示。發布後需重新貼上連結確認；本次未代使用者在 Discord 發文，也未宣稱已驗證 Discord 客戶端效果。
+
 ## 開發檢查
 
 Node.js 24；`npm ci --ignore-scripts` 安裝開發測試所需 jsdom，網站本身不依賴此套件。執行 `node --check app.js`、`node --check core.js`、`npm test`、`npm run audit:data`。可用 `python -m http.server 8765 --bind 127.0.0.1` 在本機測試。
