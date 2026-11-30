@@ -5,6 +5,13 @@
   const object = v => v && typeof v === 'object' && !Array.isArray(v);
   const own = (v, k) => Object.prototype.hasOwnProperty.call(v, k);
   const MAX_TEXT = 65 * 1024 * 1024;
+  // Confirmed by the owner. The empty market series has no inferred IES code.
+  const marketOrder = ['Costume','Etc','Acc','Armor','market-consume','Consume','Weapon','Transfer'];
+  function validDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const time = Date.parse(value+'T00:00:00Z');
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0,10) === value;
+  }
   function create(catalog) {
     const byId = new Map(catalog.items.map(x => [x.id, x]));
     const byTid = new Map(), byEn = new Map();
@@ -23,8 +30,10 @@
     // Item records and original category codes are never rewritten.
     const identity = c => c.id ? JSON.stringify([c.id, c.label, c.english]) : c.code;
     const categories = [], groups = new Map(), majorByCode = new Map();
-    const label = c => c?.code === 'Instant' ? '即時生效道具' : (c?.label || c?.english || '未分類');
+    const label = c => c?.label || c?.english || '未分類';
+    const categoryTextIds = new Set();
     for (const c of catalog.categories) {
+      if(c.id)categoryTextIds.add(c.id);
       const key = identity(c);
       let group = groups.get(key);
       if (!group) {
@@ -33,6 +42,7 @@
       }
       group.codes.push(c.code); majorByCode.set(c.code, group);
       for (const s of c.children) {
+        if(s.id)categoryTextIds.add(s.id);
         const sk = identity(s);
         let child = group.childGroups.get(sk);
         if (!child) {
@@ -42,8 +52,10 @@
         child.pairs.push([c.code, s.code]);
       }
     }
-    const priority = ['Weapon','Armor','Acc','Costume','Consume','Etc','Artifact','Relic','Transfer','Badge','Quest','Instant','LCos'];
+    categories.push({code:'market-consume',label:'消耗',id:null,english:'',codes:[],children:[],placeholder:true});
+    const priority = [...marketOrder,'Artifact','Relic','Badge','Quest','Instant'];
     const rank = c => priority.includes(c.code) ? priority.indexOf(c.code) : priority.length;
+    for(const c of categories)c.market=marketOrder.includes(c.code);
     categories.sort((a,b) => rank(a)-rank(b));
     // Counts are indexed once; toggling the trade filter does not rescan names.
     for (const g of categories) {
@@ -59,7 +71,7 @@
       if (s) { s.total++; s.tradable += Number(x.tradable); }
     }
     function visibleCategories(trade) {
-      return categories.filter(c => !trade || c.tradable > 0).map(c => ({...c,
+      return categories.filter(c => c.placeholder || !trade || c.tradable > 0).map(c => ({...c,
         children: c.children.filter(s => !trade || s.tradable > 0)}));
     }
     function sanitizeState(value) {
@@ -74,9 +86,25 @@
       const personal = state.names[x.id] || '', aliases = state.aliases[x.id] || [];
       const base = state.mode !== 'custom' ? [x.zh,...x.aliases] : [];
       const custom = state.mode !== 'default' ? [personal,...aliases] : aliases;
-      const fields = [x.en,x.alt,...base,...custom].filter(Boolean);
-      return {primary: state.mode === 'custom' ? personal : (state.mode === 'both' && personal ? personal : x.zh),
-        personal, base, custom, fields, normalized: fields.map(norm)};
+      // Current GEland names rank before personal names and historical aliases.
+      // A player can explicitly select custom-only to display their own version.
+      const current = [x.en,x.alt,...(state.mode === 'custom' ? [personal,...aliases] : [x.zh])].filter(Boolean);
+      const secondary = state.mode === 'custom' ? [] : [...(state.mode === 'both' ? [personal] : []),...aliases].filter(Boolean);
+      const historical = state.mode === 'custom' ? [] : x.aliases;
+      const fields = [...current,...secondary,...historical];
+      return {primary: state.mode === 'custom' ? personal : (x.zh || (state.mode === 'both' ? personal : '')),
+        personal, base, custom, fields, normalized: fields.map(norm), tiers:[current,secondary,historical].map(a=>a.map(norm))};
+    }
+    function matchScore(ns, q, tokens) {
+      if(!tokens.length)return 0;
+      let fields=[];
+      for(let tier=0;tier<ns.tiers.length;tier++){
+        fields.push(...ns.tiers[tier]);
+        if(!tokens.every(t=>fields.some(f=>f.includes(t))))continue;
+        const quality=fields.includes(q)?0:fields.some(f=>f.startsWith(q))?1:fields.some(f=>f.includes(q))?2:4;
+        return tier*10+quality;
+      }
+      return -1;
     }
     function csvRows(text) {
       // Only the first unquoted record determines delimiter (a tab in a quoted
@@ -104,7 +132,7 @@
       if (input.length > MAX_TEXT) throw Error('文本超過 65 MB 上限');
       const text=input.replace(/^\uFEFF/,'').trim();
       if(!text)throw Error('沒有資料');
-      const map={},aliases={};let unmatched=0,conflicts=0,invalid=0;
+      const map={},aliases={},categoryNames={};let unmatched=0,conflicts=0,invalid=0,textDate;
       const id = v => /^\d+$/.test(String(v ?? '').trim()) && Number.isSafeInteger(Number(v)) ? Number(v) : null;
       const fields = {
         item:['item_id','物品id'], text:['text_id','classid','id','文字id'],
@@ -123,9 +151,14 @@
       }
       function add(r) {
         const ids=resolve(r);
-        if(!ids.length){unmatched++;return;}
+        const categoryId=!own(r,'item')&&own(r,'text')&&categoryTextIds.has(id(r.text))?id(r.text):null;
+        if(!ids.length&&!categoryId){unmatched++;return;}
         if(typeof r.zh!=='string'||!r.zh.trim()||r.zh.length>500){invalid++;return;}
         const value=r.zh.trim();
+        if(categoryId){
+          if(categoryNames[categoryId]&&categoryNames[categoryId]!==value&&!ids.length)conflicts++;
+          categoryNames[categoryId]=value;
+        }
         for(const i of ids){
           if(map[i]&&map[i]!==value){aliases[i]=[...new Set([...(aliases[i]||[]),map[i]])].slice(-30);conflicts++;}
           map[i]=value;
@@ -148,8 +181,11 @@
         for(const n of doc.querySelectorAll('Text[ClassID][Text]'))add({text:n.getAttribute('ClassID'),zh:n.getAttribute('Text')});
       } else if(text.startsWith('{')||text.startsWith('[')) {
         const o=JSON.parse(text);
-        if(object(o)&&object(o.names)) {
-          for(const [item,zh] of Object.entries(o.names))add({item,zh});
+        if(object(o)&&(object(o.names)||object(o.texts))) {
+          if(object(o.names))for(const [item,zh] of Object.entries(o.names))add({item,zh});
+          if(object(o.texts))for(const [text,zh] of Object.entries(o.texts))add({text,zh});
+          textDate=o.dictionaryDate ?? o.meta?.dictionaryDate;
+          if(textDate!==undefined&&!validDate(textDate))throw Error('JSON dictionaryDate 需為有效 YYYY-MM-DD 文本日期');
           const clean=sanitizeState(o);
           for(const [i,vs] of Object.entries(clean.aliases))aliases[i]=[...new Set([...(aliases[i]||[]),...vs])].slice(0,30);
         } else if(Array.isArray(o))o.forEach(record);
@@ -163,20 +199,30 @@
         } else for(const r of rows)add({...(/^\d+$/.test(r[0]?.trim())?{text:r[0]}:{en:r[0]}),zh:r[1]});
       }
       const count=Object.keys(map).length;
-      if(!count&&!Object.values(aliases).some(a=>a.length))throw Error('沒有成功對應的物品；請檢查 ID、欄位或英文重名');
-      return {map,aliases,count,unmatched,conflicts,invalid};
+      const categoryCount=Object.keys(categoryNames).length;
+      if(!count&&!categoryCount&&!Object.values(aliases).some(a=>a.length))throw Error('沒有成功對應的物品或分類；請檢查 ID、欄位或英文重名');
+      return {map,aliases,categoryNames,categoryCount,count,unmatched,conflicts,invalid,textDate};
     }
-    function defaultCatalog(imported) {
-      if(!imported||!Object.keys(imported.map).length)throw Error('請先在管理者區匯入預設文本');
-      const updated={...catalog,meta:{...catalog.meta, dictionaryUpdatedAt:new Date().toISOString()},items:catalog.items.map(x=>{
+    function defaultCatalog(imported, textDate = imported?.textDate || catalog.meta.dictionaryDate || catalog.meta.dataDate) {
+      if(!imported||(!Object.keys(imported.map).length&&!Object.keys(imported.categoryNames||{}).length))throw Error('請先在管理者區匯入預設文本');
+      if(!validDate(textDate))throw Error('請填寫有效的 YYYY-MM-DD 文本日期');
+      const categoryNames=imported.categoryNames||{};
+      const previousDate=catalog.meta.dictionaryDate||catalog.meta.dataDate;
+      const dated=c=>(c.dictionaryDate||textDate<=previousDate)?c:{...c,dictionaryDate:previousDate};
+      const translatedCategory=c=>categoryNames[c.id]&&textDate>=(c.dictionaryDate||previousDate)?{...c,label:categoryNames[c.id],dictionaryDate:textDate}:dated(c);
+      const updated={...catalog,meta:{...catalog.meta,dictionaryDate:textDate>previousDate?textDate:previousDate,dictionaryUpdatedAt:new Date().toISOString()},
+        categories:catalog.categories.map(c=>({...translatedCategory(c),children:c.children.map(translatedCategory)})),
+        items:catalog.items.map(x=>{
         const zh=imported.map[x.id];
-        return zh ? {...x,zh,aliases:[...new Set([...x.aliases,x.zh,...(imported.aliases[x.id]||[])].filter(a=>a&&a!==zh))]} : x;
+        if(!zh)return dated(x);
+        const newer=textDate>=(x.dictionaryDate||previousDate),primary=newer?zh:x.zh;
+        return {...x,zh:primary,dictionaryDate:newer?textDate:(x.dictionaryDate||previousDate),aliases:[...new Set([...x.aliases,x.zh,zh,...(imported.aliases[x.id]||[])].filter(a=>a&&a!==primary))]};
       })};
       updated.meta.untranslated=updated.items.filter(x=>!x.zh).length;
       updated.meta.aliases=updated.items.filter(x=>x.aliases.length).length;
       return updated;
     }
-    return {byId,byTid,categories,majorByCode,childByPair,visibleCategories,sanitizeState,names,parseText,csvRows,defaultCatalog};
+    return {byId,byTid,categories,majorByCode,childByPair,visibleCategories,sanitizeState,names,matchScore,parseText,csvRows,defaultCatalog};
   }
   function decodeText(bytes) {
     const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
