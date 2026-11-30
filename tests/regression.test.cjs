@@ -281,3 +281,20 @@ test('v2: admin UI exports category names and explicit text date while leaving p
   date.value='';date.dispatchEvent(new a.w.Event('input'));assert.equal(buttons[1].disabled,true);a.close();
   const b=app(before,false,d);assert.match(b.$('source').textContent,/GEland 文本 2026-11-20/);assert.match(b.$('source').textContent,/物品資料 2026-11-18/);assert.equal(b.w.localStorage.getItem(key),before);b.close();
 });
+
+const renderedIds=(a,section='exact')=>[...a.$(section).querySelectorAll('article')].map(row=>Number(row.querySelector('details p').textContent.match(/物品 ID：(\d+)/)[1]));
+test('ID order: full catalog, pagination, categories and trade toggle all descend by ID',()=>{
+  const a=app();
+  const expected=(trade,major)=>D.items.filter(x=>(!trade||x.tradable)&&(!major||C.majorByCode.get(x.c1).code===major)).map(x=>x.id).sort((a,b)=>b-a);
+  assert.deepEqual(renderedIds(a),expected(true).slice(0,40));
+  a.$('more').click();assert.deepEqual(renderedIds(a),expected(true).slice(0,80));
+  a.$('trade').checked=false;a.$('trade').onchange();assert.deepEqual(renderedIds(a),expected(false).slice(0,40));
+  change(a,'major','Costume');assert.deepEqual(renderedIds(a),expected(false,'Costume').slice(0,40));
+  a.$('reset-filter').click();assert.deepEqual(renderedIds(a),expected(true).slice(0,40));a.close();
+});
+test('ID order: equal matches and suggestions descend while current-name relevance outranks history',async()=>{
+  const items=[{...target,id:1,en:'Jewel',zh:'排序測試新譯',aliases:[]},{...target,id:3,en:'Jewel',zh:'其他物品',aliases:['排序測試']},{...target,id:2,en:'Jewel',zh:'排序測試新譯',aliases:[]}];
+  const a=app(null,false,{...D,items});assert.deepEqual(renderedIds(a),[3,2,1]);
+  await query(a,'排序測試');assert.deepEqual(renderedIds(a),[2,1,3]);
+  await query(a,'Jewelz');assert.deepEqual(renderedIds(a,'suggestions'),[3,2,1]);a.close();
+});
