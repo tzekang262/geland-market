@@ -41,7 +41,7 @@ text_id,zh
 分類名稱使用既有分類文字 ID 配對；XML 的 `ClassID`、CSV 的 `text_id` 和 JSON 陣列的 `text_id`／`ClassID` 均可使用。管理者亦可匯入分類專用文本，或使用 `{"dictionaryDate":"2026-11-18","texts":{"55369":"裝飾","66719":"武器服飾","68578":"元素寶石"}}`，日期會填入管理者欄位。沒有文字 ID 的獨立空「消耗」選項依管理者規格保留，不由文字猜測建立 ID。
 
 ## GitHub Pages 部署
-根目錄保留 index.html、style.css、app.js、core.js、catalog.js。Settings > Pages > Build and deployment 選 Deploy from a branch，Branch 選 main / (root)。無執行時套件依賴、無建置步驟、無須部署 node_modules。仍使用免費 GitHub Pages，不需登入或新增後端。修改經 PR 確認後才合併發布。
+根目錄保留 index.html、style.css、app.js、core.js、catalog.js、favicon.ico，以及 assets/ 內的分享圖和圖示。Settings > Pages > Build and deployment 選 Deploy from a branch，Branch 選 main / (root)。無執行時套件依賴、無建置步驟、無須部署 node_modules。仍使用免費 GitHub Pages，不需登入或新增後端。修改經 PR 確認後才合併發布。
 
 ## Discord／社群連結預覽
 
@@ -50,6 +50,10 @@ text_id,zh
 分享圖只用文字與幾何裝飾沿用本站配色，沒有使用遊戲或第三方美術。需要改圖時，可在有 Pillow 與相應字型的環境執行 `python scripts/build-social-card.py`；預設使用 Windows 現有字型，也可用 `--cjk-font`、`--cjk-bold-font`、`--serif-font` 指定其他字型路徑。生成器不參與網站執行或一般 CI。
 
 Open Graph 標準：[ogp.me](https://ogp.me/)。這些設定提供預覽資料，但不能保證 Discord 的卡片大小、舊訊息是否重抓圖片，或讀者關閉預覽後的顯示。發布後需重新貼上連結確認；本次未代使用者在 Discord 發文，也未宣稱已驗證 Discord 客戶端效果。
+
+## 瀏覽器分頁圖示
+
+沿用網站現有金色鳶尾花符號 `⚜`，提供 16／32px PNG、含 16／32／48px 的 favicon.ico，以及 180px Apple touch icon。圖示連結使用相對路徑，適用 `/geland-market/` 子目錄；PNG 採版本檔名，方便之後替換。需要重建時執行 `python scripts/build-favicons.py`（Pillow；預設 Windows Segoe UI Symbol，可用 `--font` 指定含 U+269C 的字型）。圖示檔隨網站發布，不需使用者電腦安裝此字型。
 
 ## 開發檢查
 
