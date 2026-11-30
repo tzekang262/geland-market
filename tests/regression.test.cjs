@@ -283,18 +283,25 @@ test('v2: admin UI exports category names and explicit text date while leaving p
 });
 
 const renderedIds=(a,section='exact')=>[...a.$(section).querySelectorAll('article')].map(row=>Number(row.querySelector('details p').textContent.match(/物品 ID：(\d+)/)[1]));
-test('ID order: full catalog, pagination, categories and trade toggle all descend by ID',()=>{
+test('text ID order: catalog, pagination, category and trade changes descend by text ID',()=>{
   const a=app();
-  const expected=(trade,major)=>D.items.filter(x=>(!trade||x.tradable)&&(!major||C.majorByCode.get(x.c1).code===major)).map(x=>x.id).sort((a,b)=>b-a);
+  const expected=(trade,major)=>D.items.filter(x=>(!trade||x.tradable)&&(!major||C.majorByCode.get(x.c1).code===major)).sort((a,b)=>(b.tid||0)-(a.tid||0)||b.id-a.id).map(x=>x.id);
   assert.deepEqual(renderedIds(a),expected(true).slice(0,40));
   a.$('more').click();assert.deepEqual(renderedIds(a),expected(true).slice(0,80));
   a.$('trade').checked=false;a.$('trade').onchange();assert.deepEqual(renderedIds(a),expected(false).slice(0,40));
   change(a,'major','Costume');assert.deepEqual(renderedIds(a),expected(false,'Costume').slice(0,40));
   a.$('reset-filter').click();assert.deepEqual(renderedIds(a),expected(true).slice(0,40));a.close();
 });
-test('ID order: equal matches and suggestions descend while current-name relevance outranks history',async()=>{
-  const items=[{...target,id:1,en:'Jewel',zh:'排序測試新譯',aliases:[]},{...target,id:3,en:'Jewel',zh:'其他物品',aliases:['排序測試']},{...target,id:2,en:'Jewel',zh:'排序測試新譯',aliases:[]}];
+test('text ID order: shared text IDs tie-break by item ID and relevance still outranks history',async()=>{
+  const items=[{...target,id:1,tid:300,en:'Jewel',zh:'排序測試新譯',aliases:[]},{...target,id:3,tid:400,en:'Jewel',zh:'其他物品',aliases:['排序測試']},{...target,id:2,tid:300,en:'Jewel',zh:'排序測試新譯',aliases:[]}];
   const a=app(null,false,{...D,items});assert.deepEqual(renderedIds(a),[3,2,1]);
   await query(a,'排序測試');assert.deepEqual(renderedIds(a),[2,1,3]);
   await query(a,'Jewelz');assert.deepEqual(renderedIds(a,'suggestions'),[3,2,1]);a.close();
+});
+
+test('text ID order: text ID overrides item ID; missing/invalid text IDs follow valid IDs',async()=>{
+  const items=[{...target,id:100,tid:200,en:'Jewel'},{...target,id:200,tid:100,en:'Jewel'},{...target,id:300,tid:0,en:'Jewel'},{...target,id:400,tid:null,en:'Jewel'},{...target,id:500,tid:-1,en:'Jewel'},{...target,id:600,tid:'999',en:'Jewel'}];
+  const a=app(null,false,{...D,items}),expected=[100,200,600,500,400,300];
+  assert.deepEqual(renderedIds(a),expected);await query(a,'Jewel');assert.deepEqual(renderedIds(a),expected);
+  await query(a,'Jewelz');assert.deepEqual(renderedIds(a,'suggestions'),expected);a.close();
 });
