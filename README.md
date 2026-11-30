@@ -1,4 +1,4 @@
-# GEland 市場物品查詢 v0.1
+# GEland 市場物品查詢
 
 一頁式、靜態網站。無須登入、無伺服器資料庫，不會連線 GE。使用者自訂漢化保留在瀏覽器 localStorage（同一瀏覽器及網站位置）；可匯出 JSON 備份。
 
@@ -6,33 +6,47 @@
 - 解壓縮本資料夾，使用 Chrome/Edge 開啟 index.html；若瀏覽器限制本機剪貼簿，會提供手動複製。
 - 單檔預覽 HTML 另行提供，毋須解壓縮。
 - 搜尋「元素寶石」、「Elemental Jewel」、「元素 jewel」，或選擇「武器」→「長劍」。
-- 預設僅顯示 IES 標記 Tradable=TRUE；取消勾選可查詢全物品。此欄並不保證實際市場允許交易。
+- 預設僅顯示 IES 標記 Tradable=TRUE，並隱藏沒有可交易物品的主要／細項分類；失效選項會自動清除。取消勾選恢復完整分類及全物品。此欄並不保證實際市場允許交易。
 - 上方為已符合的名稱／關鍵字／別名，下方為編輯距離近似名稱或根據已匹配名稱的英文相關詞推測出的未漢化物品（不是正式譯名）。
 
 ## 使用者匯入
-點「漢化版本」。支援未加密 ZIP/IPF（含 dictionary_local.xml 格式的 `<Dictionary><Text ClassID="..." Text="..."/></Dictionary>`）、UTF-8 XML、CSV/TSV、TXT、JSON。需要支援 DecompressionStream deflate-raw 的瀏覽器；加密 IPF 必須先自行解出 XML。無法唯一識別的英文名稱不會強制配對；建議用 ID。
+點「漢化版本」。支援 **ZIP 封裝**的未加密 IPF（含 dictionary_local.xml 格式的 `<Dictionary><Text ClassID="..." Text="..."/></Dictionary>`）、XML、CSV/TSV、TXT、JSON，以及直接貼上。支援 UTF-8、含 BOM 的 UTF-16LE/BE；XML 可依開頭辨識無 BOM 的 UTF-16。其他編碼請先轉存。譯名不強制含中文字。
+
+解壓 deflate 需要支援 `DecompressionStream('deflate-raw')` 的瀏覽器；非 ZIP 遊戲專用 IPF、加密、ZIP64／分卷封包必須先自行解出 XML。檔案上限 80 MB，解壓文本上限 65 MB，檢查目錄邊界、解壓大小及 CRC。優先使用唯一 `dictionary_local.xml`，多份其他 XML 時要求解出指定檔案，不依大小猜測語言。
+
+配對優先順序為 **物品 ID → 文字 ID → 唯一英文名稱**，與欄位順序無關；同列兩種 ID 必須一致。有錯誤 ID 時不退回英文配對，英文重名會略過並計數。相同文字 ID 可對應多個物品。重複 ID 的最後譯名作為顯示名，先前名稱保留為別名並提示衝突。匯入失敗不修改個人資料。
 
 CSV 範例：
 ```
 text_id,zh
 68578,元素珠
 ```
-或 `item_id,zh`，其中 `21804,元素珠`。英文欄可用 `en,zh`，但重名物品須改用 ID。個人簡稱可在設定輸入物品 ID 與簡稱。匯入後預設採兩份字典共同搜尋，亦可單獨使用自訂或預設版本。
+或 `item_id,zh`，其中 `21804,元素珠`。英文欄可用 `en,zh`，但重名物品須改用 ID。無標頭兩欄數字視為文字 ID。JSON 支援網站備份 `{ "names": {"21804":"元素珠"}, "aliases": {"21804":["元寶"]} }` 或 `[{"item_id":21804,"zh":"元素珠"}]`、`[{"text_id":68578,"zh":"元素珠"}]`。
+
+匯入後採兩份字典共同搜尋，優先顯示個人譯名，也可單獨使用自訂或預設版本。「自訂」不搜尋預設中文／歷史譯名；官方英文與個人簡稱在三種模式中都可搜尋。個人簡稱可在設定輸入物品 ID，每物品最多 30 筆、每筆 100 字。瀏覽器配額不足時當次資料仍可使用，並提示匯出備份。
 
 ## 管理者更新預設漢化
 1. 開啟本網站 `index.html?admin=1`（或正式網址附 `?admin=1`）。這只是本機資料輸出模式，不是有登入權限的後台，不會修改線上網站。
-2. 建議先使用獨立瀏覽器設定檔，或清除該瀏覽器原有自訂資料，避免意外把私人別名合併進公開資料。
-3. 在漢化版本面板匯入新 `dictionary.ipf` 或 XML，確認匯入筆數。
-4. 按「匯出管理者預設資料」，取得新的 `catalog.js`，以其取代網站同名檔案，再上傳至 GitHub。
-5. 這個流程可更新已有物品的名稱與別名；遊戲新增物品 ID／分類時，需重新提取新版 IES 與官方字典建立 catalog.js，不能只匯入中文檔。
+2. 在漢化版本面板底部 **「管理者預設文本更新」獨立區域** 選檔或貼上要公開的文本；選檔自動解析，貼上後按「解析管理者文本」。
+3. 確認配對、無法配對、無效譯名及衝突筆數。解析失敗會停用匯出，避免使用上一次暫存。個人匯入區資料不會成為管理者輸出來源。
+4. 按「匯出管理者預設資料」，取得新的 `catalog.js`，取代儲存庫同名檔案，執行測試並提交 PR 確認後合併。輸出只使用這次管理者文本及既有預設資料，不讀取或修改 localStorage 個人譯名／簡稱；舊預設名稱保留為搜尋別名，並記錄字典更新時間。
+5. 這個流程可更新已有物品的名稱與別名；未配對物品維持原名，所有 ID、官方英文及原始分類保留。新增物品 ID／分類時，需重新提取新版 IES 與官方字典建立 catalog.js，不能只匯入中文檔。
+
+個人資料使用獨立儲存鍵 `geland.market.personal.v1`，更新預設檔案不覆蓋個人資料；切換網站來源、瀏覽器或無痕模式不會自動共用資料。
 
 ## GitHub Pages 部署
-確認有權公開分發遊戲名稱與漢化對照資料後，登入 GitHub，建立自己的 public repository（例如 geland-market）。將 index.html、style.css、app.js、catalog.js、.nojekyll 放在儲存庫根目錄。進入 Settings > Pages > Build and deployment，Source 選 Deploy from a branch，Branch 選 main / (root)，Save。GitHub 顯示的網址才是正式公開網站。這個包未曾公開部署。
+根目錄保留 index.html、style.css、app.js、core.js、catalog.js。Settings > Pages > Build and deployment 選 Deploy from a branch，Branch 選 main / (root)。無執行時套件依賴、無建置步驟、無須部署 node_modules。仍使用免費 GitHub Pages，不需登入或新增後端。修改經 PR 確認後才合併發布。
+
+## 開發檢查
+
+Node.js 24；`npm ci --ignore-scripts` 安裝開發測試所需 jsdom，網站本身不依賴此套件。執行 `node --check app.js`、`node --check core.js`、`npm test`、`npm run audit:data`。可用 `python -m http.server 8765 --bind 127.0.0.1` 在本機測試。
+
+GitHub Actions 設定會在 PR／main push 執行檢查，不自動部署。[驗證紀錄](docs/validation.md) 區分本機測試、瀏覽器檢查與未取得的證據。[分類稽核](docs/category-audit.md) 列出全部 188 組來源分類與名稱疑點，可用 `node scripts/audit.cjs --write` 重建。
 
 ## 資料來源與限制
 - 2026/11/18 IES 50 個 Item 資源，30,295 原始列，按 ClassID 去重為 28,890；後出現的列覆蓋前列。皆通過資源 CRC、解析邊界和列 ID 一致性檢查。
 - 11/18 官方顯示字典（已驗證 CRC）；英文顯示名優先，IES EngName 為備用；尚未逐件遊戲市場實測。132 個物品缺乏可用英文，仍保留但不提供英文複製。
 - 中文來源：使用者上傳的 11/18 母檔，加上可讀取的 581 筆複核 CSV、55 筆活動修正 CSV，另恢復梅蒂絲。非直接讀取最後發布的完整 IPF，不宣稱與玩家目前檔案完全一致。10/30 封包與母檔產生歷史譯名對照。原本中英黏連的物品名稱依指示暫不修正；網站會標示中英混合譯名。
-- IES 有 13 個第一級代碼、188 個第二級代碼組合；實際市場選單的順序、是否顯示全部分類未取得直接證據，暫採常用分類先列、細項依 IES 資料順序，名稱依現有字典，重名顯示代碼區別。未冒稱與遊戲 UI 完全相同。
+- IES 有 13 個主要代碼、188 組原始細項。顯示層依相同非零文字 ID、中文名及英文名合併重複分類（含 Costume／LCos），不改物品原始歸屬、不在選單顯示內部代碼。「實時」依本次需求顯示為「即時生效道具」。其他名稱保留既有字典，未憑代碼自創譯名；語義疑點見分類稽核。市場正式選單順序與分類語義未取得新遊戲內證據。
 - 物品圖示目前為自製的分類符號，不含遊戲美術；沒有 AI 自動替物品命名。
-- 目前測試：Node JavaScript 核心邏輯及資料完整性、CSV 三種鍵配對、IPF 解壓與 CRC 均通過。瀏覽器環境阻擋 file:// 與 localhost 導航，未完成端到端 UI、DOM XML 匯入、剪貼簿、手機畫面實測。發布前請用真實瀏覽器再測一次。
+- 本次已執行 21 項 Node／DOM 回歸測試與 Windows Chromium 瀏覽器檢查，詳見驗證紀錄。IPF 測試使用合成 ZIP fixture，沒有實際遊戲專用 IPF 或最新版完整漢化樣本；不能宣稱所有 dictionary.ipf 都可直接匯入。原版提取資源的 CRC／解析記錄沿用既有文件，本次未取得原始資源重驗。窄螢幕檢查為視窗模擬，沒有實體手機或 Safari／Firefox 實測。

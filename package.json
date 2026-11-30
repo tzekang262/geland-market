@@ -1,0 +1,6 @@
+{
+  "name": "geland-market",
+  "private": true,
+  "scripts": {"test": "node --test tests/*.test.cjs", "audit:data": "node scripts/audit.cjs"},
+  "devDependencies": {"jsdom": "26.1.0"}
+}
