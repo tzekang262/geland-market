@@ -113,6 +113,9 @@ test('ZIP/IPF fixtures: stored and raw deflate, small XML, deterministic local X
   for(const method of [0,8])assert.equal((await core.parseZip(zip([{text:xml,method}]),parse)).map[target.id],'測試元素珠 & 名稱');
   assert.equal((await core.parseZip(zip([{name:'english.xml',text:'not dictionary'},{name:'dictionary_local.xml',text:xml}]),parse)).map[target.id],'測試元素珠 & 名稱');
   await assert.rejects(()=>core.parseZip(zip([{name:'one.xml',text:xml},{name:'two.xml',text:xml}]),parse),/多份/);
+  const hidden=await core.parseZip(zip([{name:'member-a',text:'<?xml version="1.0"?><idspace/>'},{name:'member-b',text:xml}]),parse);
+  assert.equal(hidden.map[target.id],'測試元素珠 & 名稱');
+  await assert.rejects(()=>core.parseZip(zip([{name:'member-a',text:xml},{name:'member-b',text:xml}]),parse),/多份可配對字典/);
 });
 test('ZIP: encrypted, CRC, declared size, truncated and unsupported IPF fail safely',async()=>{
   await assert.rejects(()=>core.parseZip(zip([{text:xml,flags:1}]),parse),/加密/);
@@ -231,8 +234,8 @@ test('v2: rendered results prioritize active GEland names and identify historica
 });
 test('v2: XML, CSV, JSON text IDs map category names, including shared major/child labels',()=>{
   const costume=D.categories.find(c=>c.code==='Costume'),child=costume.children.find(c=>c.code==='Costume_Weapon');
-  for(const input of [`<Dictionary><Text ClassID="${costume.id}" Text="測試裝飾新名"/><Text ClassID="${child.id}" Text="測試武器裝飾新名"/></Dictionary>`,`text_id,zh\n${costume.id},測試裝飾新名\n${child.id},測試武器裝飾新名`,JSON.stringify({dictionaryDate:'2026-11-19',texts:{[costume.id]:'測試裝飾新名',[child.id]:'測試武器裝飾新名'}})]){
-    const r=parse(input);assert.equal(r.categoryCount,2);const d=C.defaultCatalog(r,'2026-11-19');
+  for(const input of [`<Dictionary><Text ClassID="${costume.id}" Text="測試裝飾新名"/><Text ClassID="${child.id}" Text="測試武器裝飾新名"/></Dictionary>`,`text_id,zh\n${costume.id},測試裝飾新名\n${child.id},測試武器裝飾新名`,JSON.stringify({dictionaryDate:'2026-12-24',texts:{[costume.id]:'測試裝飾新名',[child.id]:'測試武器裝飾新名'}})]){
+    const r=parse(input);assert.equal(r.categoryCount,2);const d=C.defaultCatalog(r,'2026-12-24');
     for(const code of ['Costume','LCos']){const c=d.categories.find(c=>c.code===code);assert.equal(c.label,'測試裝飾新名');assert.equal(c.children.find(s=>s.code==='Costume_Weapon').label,'測試武器裝飾新名');}
     const view=core.create(d).visibleCategories(true);assert.equal(view.filter(c=>c.codes.includes('Costume')).length,1);assert.ok(view[0].codes.includes('LCos'));
   }
@@ -242,44 +245,44 @@ test('v2: bad item ID cannot route a category text ID into public category updat
   assert.equal(r.categoryCount,0);assert.equal(r.unmatched,1);
 });
 test('v2: admin export updates item, category and text date without replacing IES/raw fields',()=>{
-  const original=JSON.stringify(D),r=parse(`text_id,zh\n${target.tid},版本更新珠\n55369,版本更新裝飾\n66719,版本更新武器服飾`),d=C.defaultCatalog(r,'2026-11-20');
-  assert.equal(d.meta.dictionaryDate,'2026-11-20');assert.equal(d.meta.dataDate,'2026-11-18');assert.ok(d.meta.dictionaryUpdatedAt);
+  const original=JSON.stringify(D),r=parse(`text_id,zh\n${target.tid},版本更新珠\n55369,版本更新裝飾\n66719,版本更新武器服飾`),d=C.defaultCatalog(r,'2026-12-24');
+  assert.equal(d.meta.dictionaryDate,'2026-12-24');assert.equal(d.meta.dataDate,'2026-11-18');assert.ok(d.meta.dictionaryUpdatedAt);
   assert.equal(d.items.find(x=>x.id===target.id).zh,'版本更新珠');assert.ok(d.items.find(x=>x.id===target.id).aliases.includes(target.zh));
   assert.deepEqual(d.items.map(x=>[x.id,x.tid,x.en,x.alt,x.c1,x.c2,x.tradable]),D.items.map(x=>[x.id,x.tid,x.en,x.alt,x.c1,x.c2,x.tradable]));
   assert.deepEqual(d.categories.map(c=>[c.code,c.id,...c.children.map(s=>[s.code,s.id])]),D.categories.map(c=>[c.code,c.id,...c.children.map(s=>[s.code,s.id])]));assert.equal(JSON.stringify(D),original);
-  assert.equal(d.items.find(x=>x.id!==target.id).dictionaryDate,'2026-11-18');
+  const untouched=D.items.find(x=>x.id!==target.id&&!r.map[x.id]);assert.equal(d.items.find(x=>x.id===untouched.id).dictionaryDate,untouched.dictionaryDate);
 });
 test('v2: older dated import becomes history and cannot downgrade newer item/category labels',()=>{
-  const first=C.defaultCatalog(parse(`text_id,zh\n${target.tid},最新顯示珠\n55369,最新裝飾`),'2026-11-25'),c=core.create(first);
-  const old=c.parseText(`text_id,zh\n${target.tid},過去譯名珠\n55369,過去裝飾`,parser),second=c.defaultCatalog(old,'2026-11-20');
-  const x=second.items.find(x=>x.id===target.id);assert.equal(x.zh,'最新顯示珠');assert.ok(x.aliases.includes('過去譯名珠'));assert.equal(second.categories.find(c=>c.code==='Costume').label,'最新裝飾');assert.equal(second.meta.dictionaryDate,'2026-11-25');
+  const first=C.defaultCatalog(parse(`text_id,zh\n${target.tid},最新顯示珠\n55369,最新裝飾`),'2027-01-01'),c=core.create(first);
+  const old=c.parseText(`text_id,zh\n${target.tid},過去譯名珠\n55369,過去裝飾`,parser),second=c.defaultCatalog(old,'2026-12-24');
+  const x=second.items.find(x=>x.id===target.id);assert.equal(x.zh,'最新顯示珠');assert.ok(x.aliases.includes('過去譯名珠'));assert.equal(second.categories.find(c=>c.code==='Costume').label,'最新裝飾');assert.equal(second.meta.dictionaryDate,'2027-01-01');
   const ns=core.create(second).names(x,{mode:'default',names:{},aliases:{}});assert.ok(c.matchScore(ns,'過去譯名珠',['過去譯名珠'])>=20);
 });
 test('v2: partial updates retain per-entry provenance so intermediate dates can update older entries',()=>{
-  const other=D.items.find(x=>x.id!==target.id&&x.zh),first=C.defaultCatalog(parse(`item_id,zh\n${target.id},新版珠`),'2026-11-25'),c=core.create(first);
-  const second=c.defaultCatalog(c.parseText(`item_id,zh\n${other.id},中間版本譯名`,parser),'2026-11-20');
-  assert.equal(second.items.find(x=>x.id===target.id).zh,'新版珠');assert.equal(second.items.find(x=>x.id===other.id).zh,'中間版本譯名');assert.equal(second.meta.dictionaryDate,'2026-11-25');
+  const other=D.items.find(x=>x.id!==target.id&&x.zh),first=C.defaultCatalog(parse(`item_id,zh\n${target.id},新版珠`),'2027-01-01'),c=core.create(first);
+  const second=c.defaultCatalog(c.parseText(`item_id,zh\n${other.id},中間版本譯名`,parser),'2026-12-24');
+  assert.equal(second.items.find(x=>x.id===target.id).zh,'新版珠');assert.equal(second.items.find(x=>x.id===other.id).zh,'中間版本譯名');assert.equal(second.meta.dictionaryDate,'2027-01-01');
 });
 test('v2: invalid text dates rejected; JSON date is preserved without assuming import date',()=>{
-  const r=parse(JSON.stringify({dictionaryDate:'2026-11-18',texts:{[target.tid]:'日期測試珠'}}));assert.equal(r.textDate,'2026-11-18');assert.equal(C.defaultCatalog(r).meta.dictionaryDate,'2026-11-18');
+  const r=parse(JSON.stringify({dictionaryDate:'2027-01-01',texts:{[target.tid]:'日期測試珠'}}));assert.equal(r.textDate,'2027-01-01');assert.equal(C.defaultCatalog(r).meta.dictionaryDate,'2027-01-01');
   for(const d of ['2026-02-30','not-a-date','','2026-1-2'])assert.throws(()=>C.defaultCatalog(r,d),/日期/);
   assert.throws(()=>parse(JSON.stringify({dictionaryDate:'2026-02-30',texts:{[target.tid]:'日期測試珠'}})),/日期/);
 });
 test('v2: category-only admin import works; personal category imports cannot modify catalog/state',()=>{
   const r=parse('text_id,zh\n1237,防具文字測試');assert.equal(r.categoryCount,1);assert.equal(Object.keys(r.map).length,0);
-  assert.equal(C.defaultCatalog(r,'2026-11-20').categories.find(c=>c.code==='Armor').label,'防具文字測試');
+  assert.equal(C.defaultCatalog(r,'2026-12-24').categories.find(c=>c.code==='Armor').label,'防具文字測試');
   const a=app({mode:'both',names:{[target.id]:'原個人譯名'},aliases:{}}),before=a.w.localStorage.getItem(key);
   a.$('paste').value='text_id,zh\n1237,不可修改的分類';a.$('apply').click();assert.match(a.$('import-status').textContent,/匯入失敗/);assert.equal(a.w.localStorage.getItem(key),before);
   a.$('paste').value=`text_id,zh\n${target.tid},可修改的個人譯名\n1237,不可修改的分類`;a.$('apply').click();assert.match(a.$('import-status').textContent,/略過分類/);assert.equal(a.w.GE_CATALOG.categories.find(c=>c.code==='Armor').label,'防具');a.close();
 });
 test('v2: admin UI exports category names and explicit text date while leaving personal storage untouched',async()=>{
   const a=app({mode:'both',names:{[target.id]:'私人專用'},aliases:{[target.id]:['私用簡稱']}},true),area=a.$('panel').lastElementChild,buttons=area.querySelectorAll('button'),paste=area.querySelector('textarea'),date=area.querySelector('input[type=date]'),before=a.w.localStorage.getItem(key);
-  paste.value=`text_id,zh\n${target.tid},公開文本珠\n55369,公開文本裝飾`;buttons[0].click();date.value='2026-11-20';date.dispatchEvent(new a.w.Event('input'));
+  paste.value=`text_id,zh\n${target.tid},公開文本珠\n55369,公開文本裝飾`;buttons[0].click();date.value='2026-12-24';date.dispatchEvent(new a.w.Event('input'));
   let blob;a.w.URL.createObjectURL=b=>(blob=b,'blob:test');a.w.HTMLAnchorElement.prototype.click=()=>{};buttons[1].click();
   const script=await blob.text(),ctx={window:{}};vm.runInNewContext(script,ctx);const d=JSON.parse(JSON.stringify(ctx.window.GE_CATALOG));
-  assert.equal(d.meta.dictionaryDate,'2026-11-20');assert.equal(d.categories.find(c=>c.code==='Costume').label,'公開文本裝飾');assert.equal(d.items.find(x=>x.id===target.id).zh,'公開文本珠');assert.ok(!script.includes('私人專用'));assert.ok(!script.includes('私用簡稱'));assert.equal(a.w.localStorage.getItem(key),before);
+  assert.equal(d.meta.dictionaryDate,'2026-12-24');assert.equal(d.categories.find(c=>c.code==='Costume').label,'公開文本裝飾');assert.equal(d.items.find(x=>x.id===target.id).zh,'公開文本珠');assert.ok(!script.includes('私人專用'));assert.ok(!script.includes('私用簡稱'));assert.equal(a.w.localStorage.getItem(key),before);
   date.value='';date.dispatchEvent(new a.w.Event('input'));assert.equal(buttons[1].disabled,true);a.close();
-  const b=app(before,false,d);assert.match(b.$('source').textContent,/GEland 文本 2026-11-20/);assert.match(b.$('source').textContent,/物品資料 2026-11-18/);assert.equal(b.w.localStorage.getItem(key),before);b.close();
+  const b=app(before,false,d);assert.match(b.$('source').textContent,/GEland 文本 2026-12-24/);assert.match(b.$('source').textContent,/物品資料 2026-11-18/);assert.equal(b.w.localStorage.getItem(key),before);b.close();
 });
 
 const renderedIds=(a,section='exact')=>[...a.$(section).querySelectorAll('article')].map(row=>Number(row.querySelector('details p').textContent.match(/物品 ID：(\d+)/)[1]));

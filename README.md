@@ -14,7 +14,7 @@
 ## 使用者匯入
 點「漢化版本」。支援 **ZIP 封裝**的未加密 IPF（含 dictionary_local.xml 格式的 `<Dictionary><Text ClassID="..." Text="..."/></Dictionary>`）、XML、CSV/TSV、TXT、JSON，以及直接貼上。支援 UTF-8、含 BOM 的 UTF-16LE/BE；XML 可依開頭辨識無 BOM 的 UTF-16。其他編碼請先轉存。譯名不強制含中文字。
 
-解壓 deflate 需要支援 `DecompressionStream('deflate-raw')` 的瀏覽器；非 ZIP 遊戲專用 IPF、加密、ZIP64／分卷封包必須先自行解出 XML。檔案上限 80 MB，解壓文本上限 65 MB，檢查目錄邊界、解壓大小及 CRC。優先使用唯一 `dictionary_local.xml`，多份其他 XML 時要求解出指定檔案，不依大小猜測語言。
+解壓 deflate 需要支援 `DecompressionStream('deflate-raw')` 的瀏覽器；非 ZIP 遊戲專用 IPF、加密、ZIP64／分卷封包必須先自行解出 XML。檔案上限 80 MB，解壓文本上限 65 MB，檢查目錄邊界、解壓大小及 CRC。優先使用唯一 `dictionary_local.xml`；若 IPF 隱藏內部檔名，會在 65 MB 掃描上限內檢查未加密內容，只有找到唯一可配對文字 ID 的字典才會匯入。找到多份相符字典時，需解出指定 XML 後匯入，不依檔案大小猜測語言。
 
 配對優先順序為 **物品 ID → 文字 ID → 唯一英文名稱**，與欄位順序無關；同列兩種 ID 必須一致。有錯誤 ID 時不退回英文配對，英文重名會略過並計數。相同文字 ID 可對應多個物品。重複 ID 的最後譯名作為顯示名，先前名稱保留為別名並提示衝突。匯入失敗不修改個人資料。
 
