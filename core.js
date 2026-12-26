@@ -244,7 +244,7 @@
     for(let p=b.length-22;p>=Math.max(0,b.length-65557);p--)if(u32(p)===0x06054b50&&p+22+u16(p+20)===b.length){e=p;break;}
     if(e<0)throw Error('此 IPF 不是支援的 ZIP 封裝；請先解出 dictionary_local.xml 再匯入');
     if(u16(e+4)||u16(e+6)||u16(e+8)!==u16(e+10))throw Error('不支援分卷 ZIP');
-    const n=u16(e+10),start=u32(e+16),end=start+u32(e+12),candidates=[];
+    const n=u16(e+10),start=u32(e+16),end=start+u32(e+12),candidates=[],entries=[];
     if(n===0xffff||start===0xffffffff||end>e)throw Error('ZIP 目錄損壞或使用不支援的 ZIP64');
     let p=start;
     for(let j=0;j<n;j++) {
@@ -252,35 +252,59 @@
       const next=p+46+u16(p+28)+u16(p+30)+u16(p+32);
       if(next>end)throw Error('ZIP 目錄邊界錯誤');
       const name=new TextDecoder().decode(b.subarray(p+46,p+46+u16(p+28))).replace(/\\/g,'/');
-      if(/\.xml$/i.test(name))candidates.push({name,flags:u16(p+8),method:u16(p+10),crc:u32(p+16),cs:u32(p+20),us:u32(p+24),off:u32(p+42)});
+      const item={name,flags:u16(p+8),method:u16(p+10),crc:u32(p+16),cs:u32(p+20),us:u32(p+24),off:u32(p+42)};
+      entries.push(item);
+      if(/\.xml$/i.test(name))candidates.push(item);
       p=next;
     }
     if(p!==end)throw Error('ZIP 目錄大小不符');
     // Deterministic language choice; do not accidentally import an English XML
     // merely because it is the largest file in the archive.
-    const local=candidates.filter(c=>/(^|\/)dictionary_local\.xml$/i.test(c.name));
-    const chosen=local.length?local:candidates;
-    if(chosen.length!==1)throw Error(chosen.length?'封包含多份 XML，請解出要使用的 dictionary_local.xml 後匯入':'找不到字典 XML');
-    const c=chosen[0];
-    if(c.flags&1)throw Error('這個 IPF 含加密資源；請先解出 dictionary_local.xml 再匯入');
-    if(![0,8].includes(c.method))throw Error('不支援的 ZIP 壓縮方式');
-    if(c.us>MAX_TEXT||c.cs>80*1024*1024)throw Error('字典解壓大小超過 65 MB 上限');
-    if(c.off+30>start||u32(c.off)!==0x04034b50)throw Error('ZIP 檔頭損壞');
-    if(u16(c.off+8)!==c.method||u16(c.off+6)!==c.flags)throw Error('ZIP 檔頭與目錄不一致');
-    const off=c.off+30+u16(c.off+26)+u16(c.off+28);
-    if(off+c.cs>start)throw Error('ZIP 資料邊界錯誤');
-    let data=b.slice(off,off+c.cs);
-    if(c.method===8) {
-      if(!root.DecompressionStream)throw Error('瀏覽器不支援解壓縮，請使用新版 Chrome/Edge 或匯入 XML');
-      let stream;
-      try{stream=new Blob([data]).stream().pipeThrough(new root.DecompressionStream('deflate-raw'));}
-      catch(e){throw Error('瀏覽器不支援 deflate-raw，請解出 XML 再匯入');}
-      const reader=stream.getReader(),chunks=[];let size=0;
-      while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>c.us||size>MAX_TEXT){await reader.cancel();throw Error('解壓資料超過宣告大小');}chunks.push(value);}
-      data=new Uint8Array(size);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length;}
+    async function readEntry(c) {
+      if(c.flags&1)throw Error('這個 IPF 含加密資源；請先解出 dictionary_local.xml 再匯入');
+      if(![0,8].includes(c.method))throw Error('不支援的 ZIP 壓縮方式');
+      if(c.us>MAX_TEXT||c.cs>80*1024*1024)throw Error('字典解壓大小超過 65 MB 上限');
+      if(c.off+30>start||u32(c.off)!==0x04034b50)throw Error('ZIP 檔頭損壞');
+      if(u16(c.off+8)!==c.method||u16(c.off+6)!==c.flags)throw Error('ZIP 檔頭與目錄不一致');
+      const off=c.off+30+u16(c.off+26)+u16(c.off+28);
+      if(off+c.cs>start)throw Error('ZIP 資料邊界錯誤');
+      let data=b.slice(off,off+c.cs);
+      if(c.method===8) {
+        if(!root.DecompressionStream)throw Error('瀏覽器不支援解壓縮，請使用新版 Chrome/Edge 或匯入 XML');
+        let stream;
+        try{stream=new Blob([data]).stream().pipeThrough(new root.DecompressionStream('deflate-raw'));}
+        catch(e){throw Error('瀏覽器不支援 deflate-raw，請解出 XML 再匯入');}
+        const reader=stream.getReader(),chunks=[];let size=0;
+        while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>c.us||size>MAX_TEXT){await reader.cancel();throw Error('解壓資料超過宣告大小');}chunks.push(value);}
+        data=new Uint8Array(size);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length;}
+      }
+      if(data.length!==c.us||crc32(data)!==c.crc)throw Error('IPF 內部 CRC 或大小驗證失敗');
+      return decodeText(data);
     }
-    if(data.length!==c.us||crc32(data)!==c.crc)throw Error('IPF 內部 CRC 或大小驗證失敗');
-    return parseText(decodeText(data));
+    const local=candidates.filter(c=>/(^|\/)dictionary_local\.xml$/i.test(c.name));
+    if(local.length>1)throw Error('封包含多份 dictionary_local.xml');
+    if(local.length===1)return parseText(await readEntry(local[0]));
+    if(candidates.length===1)return parseText(await readEntry(candidates[0]));
+    if(candidates.length>1)throw Error('封包含多份 XML，請解出要使用的 dictionary_local.xml 後匯入');
+    // Some game IPFs obfuscate member names, so their XML files have no .xml
+    // suffix. Inspect only bounded, unencrypted entries and accept a unique
+    // document that actually maps text IDs to this catalog.
+    const matches=[];let inspected=0;
+    for(const c of entries) {
+      if(c.name.endsWith('/')||(c.flags&1)||![0,8].includes(c.method)||c.us>MAX_TEXT||c.cs>80*1024*1024)continue;
+      if(inspected+c.us>MAX_TEXT)throw Error('IPF 內含多個檔案，檢查上限為 65 MB；請解出 dictionary_local.xml 再匯入');
+      inspected+=c.us;
+      let text;
+      try{text=await readEntry(c)}catch(e){continue;}
+      if(!/^\s*</.test(text)||!/<(?:Dictionary|Text)\b/i.test(text))continue;
+      try {
+        const imported=parseText(text);
+        if(imported.count||imported.categoryCount)matches.push(imported);
+      } catch(e) {}
+      if(matches.length>1)throw Error('IPF 內有多份可配對字典，請解出 dictionary_local.xml 再匯入');
+    }
+    if(matches.length===1)return matches[0];
+    throw Error('找不到含可配對文字 ID 的字典 XML；請解出 dictionary_local.xml 再匯入');
   }
   const api={create,norm,decodeText,crc32,parseZip};
   if(typeof module==='object'&&module.exports)module.exports=api;
