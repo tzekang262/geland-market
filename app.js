@@ -68,7 +68,7 @@ if(new URLSearchParams(location.search).get('admin')==='1'){
   function clearStage(){staged=null;button.disabled=true;}
   paste.oninput=clearStage;
   apply.onclick=()=>{clearStage();try{stage(parseText(paste.value))}catch(e){status.textContent='解析失敗：'+e.message}};
-  file.onchange=async()=>{const f=file.files[0];if(!f)return;clearStage();file.disabled=apply.disabled=paste.disabled=true;status.textContent='正在解析管理者文本…';try{stage(await readImport(f))}catch(e){status.textContent='解析失敗：'+e.message}finally{file.disabled=apply.disabled=paste.disabled=false;file.value=''}};
+  file.onchange=async()=>{const f=file.files[0];if(!f)return;clearStage();file.disabled=apply.disabled=paste.disabled=true;status.textContent='正在解析檔案「'+f.name+'」…';try{stage(await readImport(f));status.textContent='已載入檔案「'+f.name+'」。'+status.textContent}catch(e){status.textContent='檔案「'+f.name+'」解析失敗：'+e.message}finally{file.disabled=apply.disabled=paste.disabled=false}};
   button.onclick=()=>{try{const updated=C.defaultCatalog(staged,date.value),a=el('a');a.href=URL.createObjectURL(new Blob(['window.GE_CATALOG='+JSON.stringify(updated).replace(/</g,'\\u003c')+';\n'],{type:'text/javascript'}));a.download='catalog.js';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);toast('已匯出 catalog.js：物品與分類名稱、文本日期同步更新；需替換儲存庫檔案才會公開。')}catch(e){status.textContent='匯出失敗：'+e.message}};
   area.append(heading,el('p','muted','獨立暫存區：不讀取或修改個人資料。僅產生 catalog.js，不會直接修改線上網站。'),file,paste,dateLabel,date,el('p','muted','請填文本實際版本日期；物品 IES 資料日期另行保留，不以匯入當天冒充文本日期。'),apply,button,status);$('panel').append(area);
 }
