@@ -38,12 +38,19 @@ function zip(entries){
   const result=Buffer.concat([...locals,cd,end]);return result.buffer.slice(result.byteOffset,result.byteOffset+result.length);
 }
 const xml=`<Dictionary><Text Text="測試元素珠 &amp; 名稱" ClassID="${target.tid}" /></Dictionary>`;
-test('catalog: complete IDs, all 188 source pairs, metadata and scalar types',()=>{
-  assert.equal(D.items.length,28890);assert.equal(new Set(D.items.map(x=>x.id)).size,28890);
-  assert.equal(D.categories.reduce((n,c)=>n+c.children.length,0),188);
+test('catalog: complete IDs, all 189 source pairs, metadata and scalar types',()=>{
+  assert.equal(D.items.length,28976);assert.equal(new Set(D.items.map(x=>x.id)).size,28976);
+  assert.equal(D.categories.reduce((n,c)=>n+c.children.length,0),189);
   for(const x of D.items){assert.ok(Number.isSafeInteger(x.id));assert.ok(typeof x.tradable==='boolean');assert.ok(Array.isArray(x.aliases));assert.ok(D.categories.some(c=>c.code===x.c1&&c.children.some(s=>s.code===x.c2)));assert.ok(['en','alt','zh'].every(k=>typeof x[k]==='string'));}
   assert.equal(D.items.filter(x=>!x.en).length,D.meta.noEnglish);
   assert.equal(D.items.filter(x=>!x.zh).length,D.meta.untranslated);
+});
+test('IES refresh: newly added records map by text ID and preserve verified category labels',()=>{
+  assert.equal(D.meta.dataDate,'2026-12-23');assert.equal(D.meta.sourceCount,D.items.length);
+  const theia=D.items.find(x=>x.id===22487);assert.deepEqual({tid:theia.tid,en:theia.en,zh:theia.zh,c1:theia.c1,c2:theia.c2,tradable:theia.tradable},{tid:288767,en:'Theia Card',zh:'忒伊亞角色卡',c1:'Etc',c2:'Etc_CharCard_R',tradable:true});
+  const newRod=C.childByPair.get(JSON.stringify(['Weapon','Weapon_Rod2'])),oldRod=C.childByPair.get(JSON.stringify(['Weapon','Weapon_Rod']));
+  assert.equal(newRod.id,oldRod.id);assert.equal(newRod.label,oldRod.label);assert.equal(newRod.english,oldRod.english);
+  assert.equal(D.items.filter(x=>x.tradable).length,15241);assert.equal(D.items.filter(x=>!x.zh).length,713);
 });
 test('categories: exact raw-item coverage with dictionary-backed merged groups',()=>{
   const before=JSON.stringify(D),view=C.visibleCategories(false);
@@ -51,10 +58,10 @@ test('categories: exact raw-item coverage with dictionary-backed merged groups',
   assert.deepEqual(view.find(c=>c.code==='Costume').codes,['Costume','LCos']);
   assert.equal(view.find(c=>c.code==='Instant').label,'實時');
   for(const x of D.items){assert.ok(C.majorByCode.has(x.c1));assert.ok(C.childByPair.has(JSON.stringify([x.c1,x.c2])));}
-  assert.equal(view.reduce((n,c)=>n+c.total,0),28890);
+  assert.equal(view.reduce((n,c)=>n+c.total,0),28976);
   const trade=C.visibleCategories(true);assert.equal(trade.length,8);
   assert.ok(trade.every(c=>(c.placeholder||c.tradable>0)&&c.children.every(s=>s.tradable>0)));
-  assert.equal(trade.reduce((n,c)=>n+c.tradable,0),15187);
+  assert.equal(trade.reduce((n,c)=>n+c.tradable,0),15241);
   assert.equal(JSON.stringify(D),before);
 });
 test('category UI: invalid major/minor cleared, valid selection retained, full list restored',()=>{
@@ -144,6 +151,7 @@ test('clipboard: official English remains unchanged by translation; missing Engl
   const a=app({mode:'both',names:{[target.id]:'自訂珠'},aliases:{}});let copied='';
   Object.defineProperty(a.w,'isSecureContext',{value:true});Object.defineProperty(a.w.navigator,'clipboard',{value:{writeText:async s=>{copied=s;}}});
   await query(a,'自訂珠');await a.$('exact').querySelector('article>button').onclick();assert.equal(copied,target.en);
+  const newItem=D.items.find(x=>x.id===22487);await query(a,newItem.zh);await a.$('exact').querySelector('article>button').onclick();assert.equal(copied,'Theia Card');
   const noEn=D.items.find(x=>!x.en);const clean={...D,items:[noEn]};const b=app(null,false,clean);b.$('trade').checked=false;b.$('trade').onchange();assert.equal(b.$('exact').querySelector('article>button').disabled,true);a.close();b.close();
 });
 test('clipboard fallback provides exact official name when copying fails',async()=>{
@@ -210,7 +218,7 @@ test('v2: empty consume series stays visible/selectable without matching other i
 });
 test('v2: all original untradable categories remain accessible in a separate optgroup',()=>{
   const a=app();a.$('trade').checked=false;a.$('trade').onchange();
-  assert.equal(a.$('count').textContent,'28,890 項');
+  assert.equal(a.$('count').textContent,'28,976 項');
   const groups=a.$('major').querySelectorAll('optgroup');assert.equal(groups[0].label,'市場系列');assert.equal(groups[0].children.length,8);assert.equal(groups[1].label,'其他原始分類');
   for(const code of ['Artifact','Relic','Badge','Quest','Instant']){
     change(a,'major',code);assert.equal(Number(a.$('count').textContent.replace(/\D/g,'')),D.items.filter(x=>x.c1===code).length);
@@ -246,7 +254,7 @@ test('v2: bad item ID cannot route a category text ID into public category updat
 });
 test('v2: admin export updates item, category and text date without replacing IES/raw fields',()=>{
   const original=JSON.stringify(D),r=parse(`text_id,zh\n${target.tid},版本更新珠\n55369,版本更新裝飾\n66719,版本更新武器服飾`),d=C.defaultCatalog(r,'2026-12-24');
-  assert.equal(d.meta.dictionaryDate,'2026-12-24');assert.equal(d.meta.dataDate,'2026-11-18');assert.ok(d.meta.dictionaryUpdatedAt);
+  assert.equal(d.meta.dictionaryDate,'2026-12-24');assert.equal(d.meta.dataDate,'2026-12-23');assert.ok(d.meta.dictionaryUpdatedAt);
   assert.equal(d.items.find(x=>x.id===target.id).zh,'版本更新珠');assert.ok(d.items.find(x=>x.id===target.id).aliases.includes(target.zh));
   assert.deepEqual(d.items.map(x=>[x.id,x.tid,x.en,x.alt,x.c1,x.c2,x.tradable]),D.items.map(x=>[x.id,x.tid,x.en,x.alt,x.c1,x.c2,x.tradable]));
   assert.deepEqual(d.categories.map(c=>[c.code,c.id,...c.children.map(s=>[s.code,s.id])]),D.categories.map(c=>[c.code,c.id,...c.children.map(s=>[s.code,s.id])]));assert.equal(JSON.stringify(D),original);
@@ -282,7 +290,7 @@ test('v2: admin UI exports category names and explicit text date while leaving p
   const script=await blob.text(),ctx={window:{}};vm.runInNewContext(script,ctx);const d=JSON.parse(JSON.stringify(ctx.window.GE_CATALOG));
   assert.equal(d.meta.dictionaryDate,'2026-12-24');assert.equal(d.categories.find(c=>c.code==='Costume').label,'公開文本裝飾');assert.equal(d.items.find(x=>x.id===target.id).zh,'公開文本珠');assert.ok(!script.includes('私人專用'));assert.ok(!script.includes('私用簡稱'));assert.equal(a.w.localStorage.getItem(key),before);
   date.value='';date.dispatchEvent(new a.w.Event('input'));assert.equal(buttons[1].disabled,true);a.close();
-  const b=app(before,false,d);assert.match(b.$('source').textContent,/GEland 文本 2026-12-24/);assert.match(b.$('source').textContent,/物品資料 2026-11-18/);assert.equal(b.w.localStorage.getItem(key),before);b.close();
+  const b=app(before,false,d);assert.match(b.$('source').textContent,/GEland 文本 2026-12-24/);assert.match(b.$('source').textContent,/物品資料 2026-12-23/);assert.equal(b.w.localStorage.getItem(key),before);b.close();
 });
 
 const renderedIds=(a,section='exact')=>[...a.$(section).querySelectorAll('article')].map(row=>Number(row.querySelector('details p').textContent.match(/物品 ID：(\d+)/)[1]));
